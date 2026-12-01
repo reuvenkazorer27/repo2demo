@@ -357,6 +357,7 @@ body:not(.intro) .card,body:not(.intro) .row,body:not(.intro) .times span,body:n
   .rd-side{position:static;order:-1}
   .rd-side:has(.d-novideo){order:0}
   .sheet-head{position:relative;padding-inline-end:calc(64*var(--u))}
+  .sheet-head>div:first-child{flex-basis:100%}
   .sheet-head .x{position:absolute;top:calc(20*var(--u));inset-inline-end:calc(16*var(--u))}
   .d-actions{justify-content:flex-start}
   .wh{grid-template-columns:minmax(0,1fr)}
