@@ -35,11 +35,29 @@ repo2demo is the missing second half of that workflow. Collect freely; then, whe
 repo2demo and get a verdict, an example and a 30-second video, instead of a tab you never come back to. The library
 keeps the result, so the pile turns into decisions: what to adopt, what to watch, and what to drop.
 
+## LinkedIn posts too
+
+Most new repos reach you through a post. Paste the post's link instead of a repo:
+
+1. The post is read (public posts need no login; if LinkedIn wants a sign-in, the app asks you to paste the text).
+2. Every link in it is followed (short `lnkd.in` links included) and summarised, and claims are checked with a web
+   search.
+3. Every GitHub repo it mentions goes through the normal pipeline: same report, same video. A repo you already checked
+   is linked, not scanned again.
+
+The post gets its own report in the library: what it says, why it matters for you, the links worth your time, claims
+checked, and the repos with their verdicts.
+
+```powershell
+node bin/post.mjs https://www.linkedin.com/posts/...
+```
+
 ## What you get for every repo
 
 | | |
 |---|---|
 | **A verdict** | `use` · `try` · `watch` · `skip`, with a fit score out of 10 and a 2-3 sentence summary |
+| **With your Claude subscription** | What the repo adds to building with Claude Code and how: install it as a skill, plugin or MCP server, call its CLI, copy a pattern, learn a technique, or rebuild the idea, plus the first command or prompt to try |
 | **Concrete uses** | What it would do for you, your team, the people you build for, or your presentations, each tagged with effort and whether it is OK for sensitive data |
 | **An example** | One practical use, in steps: what you type, what happens, what comes out. Built from the repo's docs, never by running it |
 | **Can you use it?** | Work vs home, sensitive vs non-sensitive data, licence and install constraints |
@@ -76,6 +94,9 @@ Or from the command line:
 ```powershell
 node bin/repo2demo.mjs https://github.com/owner/repo
 ```
+
+On Windows, `start-repo2demo.ps1` starts the server if it is not running and opens the app; point a desktop shortcut
+at it (`powershell -ExecutionPolicy Bypass -WindowStyle Hidden -File start-repo2demo.ps1`, icon `ui/icon.ico`).
 
 It runs on your own Claude subscription, through the Claude Code CLI signed in on your machine. A report alone takes
 about a minute; with the video, about 10.

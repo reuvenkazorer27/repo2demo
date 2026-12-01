@@ -10,6 +10,14 @@ repo against that file. The more concrete it is, the sharper the verdicts.
 - So a repo can help in four ways: you building, your team building, the people who use what you build, or you
   presenting it.
 
+## The lens for every repo
+- e.g. "I build with Claude Code (skills, subagents, MCP servers). Judge every repo by what it adds to that toolkit:
+  install it, lift a pattern from it, learn a technique, or give agents a new capability."
+
+## How you build (what you value most)
+- e.g. "We rebuild existing systems with AI: tools that let an agent inspect or replicate existing apps, sites and
+  APIs are core for us, not niche." State such calibrations explicitly: the model cannot guess them.
+
 ## Where a solution may run (data sensitivity decides)
 - **Sensitive data** (customers, staff, finance, anything internal): only approved platforms and formats, e.g. your
   existing enterprise stack, on-premises or local tools, models that keep data inside. No outside APIs or SaaS.

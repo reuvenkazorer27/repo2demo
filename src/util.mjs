@@ -44,6 +44,9 @@ function onPath(name) {
 /** Make sure winget's ffmpeg links are visible to child processes, even in a shell opened before the install. */
 export function childEnv() {
   const env = { ...process.env };
+  // Trust the OS certificate store too: networks that inspect HTTPS sign traffic with their own CA, which Node's
+  // bundled list does not know ("SELF_SIGNED_CERT_IN_CHAIN" otherwise).
+  env.NODE_USE_SYSTEM_CA ??= '1';
   const extra = [];
   if (isWin && process.env.LOCALAPPDATA) extra.push(path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'));
   extra.push(path.join(homedir(), '.local', 'bin'));

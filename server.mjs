@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Local UI for repo2demo: node server.mjs → http://127.0.0.1:4180  (no dependencies; bound to this machine only)
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { isLinkedIn } from './src/post.mjs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { parseGithubUrl } from './src/clone.mjs';
-import { APP_ROOT, deleteRun, findExisting, profilePath, readIndex, rebuildIndex, RUNS, STEPS } from './src/history.mjs';
+import { APP_ROOT, deleteRun, findExisting, findExistingPost, profilePath, readIndex, rebuildIndex, RUNS, STEPS } from './src/history.mjs';
 import { childEnv, findClaude, findMotlab, run, videoBlockedReason } from './src/util.mjs';
 
 const PORT = Number(process.env.PORT || 4180);
@@ -40,11 +41,12 @@ function push(ev) {
   job.events.push(ev);
   for (const res of listeners) res.write(`data: ${JSON.stringify(ev)}\n\n`);
 }
-function startJob({ url, video, lang, force }) {
-  const args = [path.join(APP_ROOT, 'bin', 'repo2demo.mjs'), url, '--lang', lang];
+function startJob({ url, video, lang, force, kind = 'repo', textFile = null }) {
+  const args = kind === 'post'
+    ? [path.join(APP_ROOT, 'bin', 'post.mjs'), url, '--lang', lang, ...(textFile ? ['--text-file', textFile] : [])]
+    : [path.join(APP_ROOT, 'bin', 'repo2demo.mjs'), url, '--lang', lang, ...(force ? ['--force'] : [])];
   if (!video) args.push('--no-video');
-  if (force) args.push('--force');
-  job = { id: Date.now().toString(36), url, runId: null, status: 'running', events: [], log: [], started: Date.now(), ended: null };
+  job = { id: Date.now().toString(36), url, kind, runId: null, status: 'running', events: [], log: [], started: Date.now(), ended: null };
   const child = spawn(process.execPath, args, { cwd: APP_ROOT, env: { ...childEnv(), REPO2DEMO_EVENTS: '1' }, windowsHide: true });
   let buf = '';
   const onData = d => {
@@ -53,10 +55,10 @@ function startJob({ url, video, lang, force }) {
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).replace(/\r$/, ''); buf = buf.slice(i + 1);
       if (line.startsWith('@@EV ')) {
-        try { const ev = JSON.parse(line.slice(5)); if (ev.type === 'run' || ev.type === 'done') job.runId = ev.id; push(ev); } catch {}
+        try { const ev = JSON.parse(line.slice(5)); if ((ev.type === 'run' || ev.type === 'done') && !ev.sub) job.runId = ev.id; push(ev); } catch {}
       } else if (line.trim()) {
         job.log.push(line); if (job.log.length > 400) job.log.shift();
-        const m = line.match(/^\s{3}(analyse|video) · (\w+)\s?(.*)$/);
+        const m = line.match(/^\s{3}(analyse|video|research) · (\w+)\s?(.*)$/);
         if (m) push({ type: 'tool', agent: m[1], tool: m[2], detail: m[3].slice(0, 120), t: Date.now() });
       }
     }
@@ -64,7 +66,8 @@ function startJob({ url, video, lang, force }) {
   child.stdout.on('data', onData);
   child.stderr.on('data', onData);
   child.on('close', code => {
-    job.status = code === 0 ? 'done' : 'failed';
+    job.status = code === 0 ? 'done' : code === 3 ? 'needText' : 'failed';
+    if (textFile) try { rmSync(textFile, { force: true }); } catch {}
     job.ended = Date.now();
     statusCache = null;
     push({ type: 'exit', code, status: job.status, t: Date.now() });
@@ -129,6 +132,7 @@ const server = createServer(async (req, res) => {
     let m;
     if (req.method === 'GET' && (m = p.match(/^\/api\/runs\/([^/]+)$/))) {
       const dir = runDirOf(m[1]); if (!dir) return send(res, 404, { error: 'unknown run' });
+      if (existsSync(path.join(dir, 'post.json'))) return send(res, 200, { id: m[1], kind: 'post', ...JSON.parse(readFileSync(path.join(dir, 'post.json'), 'utf8')) });
       const j = JSON.parse(readFileSync(path.join(dir, 'analysis.json'), 'utf8'));
       const qa = existsSync(path.join(dir, 'qa.json')) ? JSON.parse(readFileSync(path.join(dir, 'qa.json'), 'utf8')) : null;
       return send(res, 200, { id: m[1], ...j, qa, dir, hasVideo: existsSync(path.join(dir, 'demo.mp4')), hasSheet: existsSync(path.join(dir, 'demo-sheet.jpg')), hasProject: existsSync(path.join(dir, 'video', 'project.json')) });
@@ -152,8 +156,24 @@ const server = createServer(async (req, res) => {
       if (!trusted(req)) return send(res, 403, { error: 'forbidden' });
       if (p === '/api/analyze') {
         const b = await body(req);
-        let gh; try { gh = parseGithubUrl(String(b.url ?? '')); } catch { return send(res, 400, { error: 'That is not a GitHub repository URL. Use github.com/owner/repo.' }); }
         if (job?.status === 'running') return send(res, 409, { error: 'A run is already going. Wait for it to finish.', busy: true });
+        statusCache = null;
+        if (!(await status()).claude?.loggedIn) return send(res, 401, { error: 'Claude Code is not signed in on this PC. Open a terminal, run "claude", sign in, then try again.' });
+        const raw = String(b.url ?? '').trim();
+        if (isLinkedIn(raw)) {
+          const postUrl = /^https?:/i.test(raw) ? raw : `https://${raw}`;
+          const existingPost = findExistingPost(postUrl);
+          if (existingPost && !b.force) return send(res, 409, { error: 'already checked', existing: existingPost });
+          let textFile = null;
+          if (typeof b.text === 'string' && b.text.trim()) {
+            mkdirSync(path.join(RUNS, '.tmp'), { recursive: true });
+            textFile = path.join(RUNS, '.tmp', `post-${Date.now()}.txt`);
+            writeFileSync(textFile, b.text.slice(0, 20_000));
+          }
+          startJob({ url: postUrl, video: b.video !== false, lang: b.lang === 'he' ? 'he' : 'en', kind: 'post', textFile });
+          return send(res, 202, { jobId: job.id, kind: 'post' });
+        }
+        let gh; try { gh = parseGithubUrl(raw); } catch { return send(res, 400, { error: 'Paste a GitHub repository (github.com/owner/repo) or a LinkedIn post link.' }); }
         const existing = findExisting(gh.owner, gh.repo);
         if (existing && !b.force) return send(res, 409, { error: 'already checked', existing });
         startJob({ url: gh.web, video: b.video !== false, lang: b.lang === 'he' ? 'he' : 'en', force: !!b.force });

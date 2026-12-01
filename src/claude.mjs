@@ -45,7 +45,11 @@ export async function claude(o) {
   });
   const secs = Math.round((Date.now() - started) / 1000);
   if (!result) throw new Error(`${label}: no result (exit ${r.code}). ${r.stderr.trim().slice(-600)}`);
-  if (result.is_error || result.subtype !== 'success') throw new Error(`${label}: ${result.subtype}: ${String(result.result ?? '').slice(0, 600)}`);
+  if (result.is_error || result.subtype !== 'success') {
+    const msg = String(result.result ?? '');
+    if (/authenticate|oauth|logged out|not logged in|login/i.test(msg)) throw new Error('Claude Code is signed out on this PC (the sign-in expired). Open a terminal, run "claude", sign in again, then press Run again.');
+    throw new Error(`${label}: ${result.subtype}: ${msg.slice(0, 600)}`);
+  }
   console.log(`   ${label} done in ${secs}s, ${turns} tool calls${result.total_cost_usd ? ` (usage-equivalent $${result.total_cost_usd.toFixed(2)})` : ''}`);
 
   let data = null;

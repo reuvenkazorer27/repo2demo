@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@500&display=swap" rel="stylesheet">
+<link rel="icon" href="/ui/icon.png">
 <link rel="stylesheet" href="/ui/app.css">
 </head>
 <body class="intro">
@@ -74,10 +75,10 @@
   <section class="hero" aria-labelledby="h1">
     <span class="chip glass-chip hero-chip">Repo check</span>
     <h1 id="h1"><span class="ln"><span>Check a repo</span></span><span class="ln"><span>before you install it</span></span></h1>
-    <p class="blurb">Paste a GitHub link. Claude reads it against your profile, gives a verdict, and makes a 30-second video where Chrome allows it.</p>
+    <p class="blurb">Paste a GitHub repo or a LinkedIn post. Claude researches it against your profile, follows the links, and checks every repo it finds.</p>
     <form class="ask glass-card" id="ask" novalidate>
-      <label class="sr" for="url">GitHub repository URL</label>
-      <input id="url" name="url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="github.com/owner/repo" required>
+      <label class="sr" for="url">GitHub repository or LinkedIn post URL</label>
+      <input id="url" name="url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="GitHub repo or LinkedIn post link" required>
       <div class="opts">
         <label class="tog" title="Also make a 30-second demo video (takes about 10 minutes). Off: report only, about 1 minute."><input type="checkbox" id="opt-video" checked aria-describedby="opt-help"><span>With video</span></label>
         <label class="tog" title="Write the report and the video text in Hebrew instead of English."><input type="checkbox" id="opt-he" aria-describedby="opt-help"><span>In Hebrew</span></label>
@@ -86,6 +87,11 @@
     </form>
     <p class="sr" id="opt-help">With video: also make a 30-second demo video, about 10 minutes. In Hebrew: report and video text in Hebrew.</p>
     <div class="note" id="note" role="status" aria-live="polite"></div>
+    <form class="paste glass-card" id="paste" hidden>
+      <label for="paste-text">LinkedIn shows this post only to signed-in users. Open it, copy the post text (with its links) and paste it here.</label>
+      <textarea id="paste-text" rows="5" placeholder="Paste the post text…"></textarea>
+      <div class="paste-acts"><button type="button" class="btn" id="paste-cancel">Cancel</button><button class="go" type="submit">Research it <svg aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
+    </form>
   </section>
 
   <!-- Pipeline wave (Aurora's forecast strip) -->

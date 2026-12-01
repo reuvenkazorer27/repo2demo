@@ -29,7 +29,9 @@ async function loadStatus() {
 // ---------------------------------------------------------------- runs
 async function loadRuns(selectId) {
   const { data } = await api('/api/runs');
-  state.runs = Array.isArray(data) ? data : [];
+  const all = Array.isArray(data) ? data : [];
+  // A repo analysed for a post is part of that post: show the post, not the repo as a separate row.
+  state.runs = all.filter(r => !r.parent || !all.some(p => p.id === r.parent));
   const pick = state.runs.find(r => r.id === selectId) ?? state.runs.find(r => r.id === state.selected?.id) ?? state.runs[0];
   renderRecent();
   renderLibrary();
@@ -47,7 +49,21 @@ async function select(id, scroll = true) {
 }
 
 function renderBig() {
-  const d = state.selected, a = d?.analysis ?? {};
+  const d = state.selected;
+  if (d?.kind === 'post') {
+    const r = d.research ?? {};
+    $('#big-name').textContent = 'LinkedIn post';
+    $('#big-score').textContent = String(d.repoRuns?.length ?? 0);
+    const v = $('#big-verdict'); v.className = `verdict ${vClass(r.verdict)}`;
+    v.innerHTML = r.verdict ? `<span class="vdot"></span>${esc(VERDICT[r.verdict])}` : 'No verdict';
+    $('#big-line').textContent = r.title ?? '';
+    $('#big-metrics').innerHTML = `<li>${esc(d.links?.length ?? 0)} links</li><li>${esc(d.repoRuns?.length ?? 0)} repos</li>${d.durationSec != null ? `<li><svg aria-hidden="true"><use href="#i-clock"/></svg><span class="num">${esc(fmtSecs(d.durationSec))}</span></li>` : ''}`;
+    document.querySelector('.score i').textContent = ' repos';
+    $('#big-open').hidden = false;
+    return;
+  }
+  document.querySelector('.score i').textContent = '/10';
+  const a = d?.analysis ?? {};
   const owner = d?.repo?.match(/github\.com\/([^/]+)\/([^/]+)/);
   $('#big-name').textContent = owner ? `${owner[1]}/${owner[2]}` : d?.id ?? 'No repo yet';
   $('#big-score').textContent = a.fitScore ?? '–';
@@ -69,7 +85,7 @@ function rowHtml(r) {
   return `<button class="row card glass-card" data-id="${esc(r.id)}" aria-pressed="false">
     <span class="meta"><span class="o">${esc(r.owner)}</span><span class="n" style="display:block">${esc(r.repo)}</span>
     <span class="v ${vClass(r.verdict)}"><span class="vdot"></span>${esc(VERDICT[r.verdict] ?? (r.status === 'failed' ? 'Failed' : 'Unfinished'))}</span></span>
-    <span class="s">${esc(r.fitScore ?? '–')}</span></button>`;
+    <span class="s">${r.type === 'post' ? '<span class="kind">Post</span>' : esc(r.fitScore ?? '–')}</span></button>`;
 }
 function renderRecent() {
   const el = $('#recent');
@@ -137,14 +153,16 @@ $('#ask').addEventListener('submit', async e => {
 });
 async function analyze(force) {
   const url = $('#url').value.trim();
-  if (!url) { note('<span class="err">Paste a GitHub link first, like github.com/owner/repo.</span>'); $('#url').focus(); return; }
+  if (!url) { note('<span class="err">Paste a GitHub repo or a LinkedIn post link first.</span>'); $('#url').focus(); return; }
   $('#go').disabled = true;
-  const { ok, status, data } = await api('/api/analyze', { method: 'POST', body: JSON.stringify({ url, video: $('#opt-video').checked, lang: $('#opt-he').checked ? 'he' : 'en', force }) });
+  const { ok, status, data } = await api('/api/analyze', { method: 'POST', body: JSON.stringify({ url, video: $('#opt-video').checked, lang: $('#opt-he').checked ? 'he' : 'en', force, text: pastedText || undefined }) });
+  pastedText = '';
   if (!ok) {
     $('#go').disabled = false;
     if (status === 409 && data.existing) {
       const r = data.existing;
-      note(`Already checked on ${esc(fmtDate(r.createdAt))}: <b>${esc(VERDICT[r.verdict] ?? '')} · fit ${esc(r.fitScore)}/10</b><span class="acts"><button class="link" id="n-open">Open it</button><button class="link" id="n-again">Run again</button></span>`);
+      const what = r.type === 'post' ? `${esc(VERDICT[r.verdict] ?? '')}` : `${esc(VERDICT[r.verdict] ?? '')} · fit ${esc(r.fitScore)}/10`;
+      note(`Already checked on ${esc(fmtDate(r.createdAt))}: <b>${what}</b><span class="acts"><button class="link" id="n-open">Open it</button><button class="link" id="n-again">Run again</button></span>`);
       $('#n-open').onclick = () => openDetail(r.id);
       $('#n-again').onclick = () => analyze(true);
     } else note(`<span class="err">${esc(data.error ?? 'Something went wrong.')}</span>`);
@@ -154,32 +172,53 @@ async function analyze(force) {
   follow();
 }
 
+// LinkedIn posts behind the login wall: ask for the text, then send it with the same link.
+let pastedText = '';
+function askForText(message) {
+  $('#paste').hidden = false;
+  $('#paste label').textContent = message || $('#paste label').textContent;
+  $('#paste-text').focus();
+}
+$('#paste').addEventListener('submit', e => {
+  e.preventDefault();
+  const t = $('#paste-text').value.trim();
+  if (t.length < 20) { $('#paste-text').focus(); return; }
+  pastedText = t; $('#paste').hidden = true; $('#paste-text').value = '';
+  analyze(true);
+});
+$('#paste-cancel').addEventListener('click', () => { $('#paste').hidden = true; note(''); });
+
 let es = null;
 function follow() {
   if (es) es.close();
   $('#go').disabled = true;
   const steps = {};
   state.live = { steps };
-  let current = null, runId = null;
+  let current = null, runId = null, subRepo = null, needText = null;
   es = new EventSource('/api/job/stream');
   es.onmessage = m => {
     const ev = JSON.parse(m.data);
-    if (ev.type === 'run') runId = ev.id;
+    if (ev.type === 'run' && !ev.sub) runId = ev.id;
+    if (ev.type === 'run' && ev.sub) { subRepo = ev.repo.replace('https://github.com/', ''); for (const k in steps) delete steps[k]; }
+    if (ev.type === 'post') { current = 'Post'; note(`<span class="now"><span class="live" aria-hidden="true"></span><b>Post</b> · ${esc(ev.msg.trim())}</span>`); }
+    if (ev.type === 'needText') needText = ev.message;
     if (ev.type === 'step') {
       steps[ev.step] = { status: ev.status, secs: ev.secs ?? null, note: ev.note };
-      if (ev.status === 'live') { current = ev.step; note(`<span class="now"><span class="live" aria-hidden="true"></span><b>${esc(ev.step)}</b> · ${esc(ev.msg ?? '')}</span>`); }
+      const who = ev.sub && subRepo ? `${esc(subRepo)} · ` : '';
+      if (ev.status === 'live') { current = ev.step; note(`<span class="now"><span class="live" aria-hidden="true"></span>${who}<b>${esc(ev.step)}</b> · ${esc(ev.msg ?? '')}</span>`); }
       renderWave(steps, ev.status === 'live' ? ev.step : null);
     }
     if (ev.type === 'tool' && current) note(`<span class="now"><span class="live" aria-hidden="true"></span><b>${esc(current)}</b> · ${esc(ev.tool)} ${esc(ev.detail)}</span>`);
-    if (ev.type === 'analysis') {
+    if (ev.type === 'analysis' && !ev.sub) {
       $('#big-score').textContent = ev.fitScore;
       const v = $('#big-verdict'); v.className = `verdict ${vClass(ev.verdict)}`; v.innerHTML = `<span class="vdot"></span>${esc(VERDICT[ev.verdict])}`;
       $('#big-line').textContent = ev.oneLiner;
     }
     if (ev.type === 'existing') { note('This repo was already checked.'); }
-    if (ev.type === 'error') note(`<span class="err">Failed at ${esc(current ?? 'start')}: ${esc(ev.message)}</span>`);
+    if (ev.type === 'error' && !ev.sub) note(`<span class="err">Failed at ${esc(current ?? 'start')}: ${esc(ev.message)}</span>`);
     if (ev.type === 'exit') {
       es.close(); es = null; state.live = null; $('#go').disabled = false;
+      if (ev.status === 'needText') { note(''); askForText(needText); return; }
       if (ev.status === 'done') {
         note(runId ? `Done. <button class="link" id="n-open">Open the report</button>` : 'Done.');
         if (runId) $('#n-open').onclick = () => openDetail(runId);
@@ -196,7 +235,7 @@ function renderLibrary() {
   const q = state.filter.toLowerCase();
   const rows = state.runs.filter(r => (!state.verdict || r.verdict === state.verdict) && (!q || `${r.owner}/${r.repo} ${r.oneLiner}`.toLowerCase().includes(q)));
   $('#lib-rows').innerHTML = rows.length ? rows.map(r => `<tr class="r-click" tabindex="0" data-id="${esc(r.id)}">
-      <td class="repo"><b>${esc(r.repo)}</b><span>${esc(r.owner)}</span></td>
+      <td class="repo">${r.type === 'post' ? '<span class="kind">Post</span>' : ''}<b>${esc(r.repo)}</b><span>${esc(r.owner)}</span></td>
       <td class="what">${esc(r.oneLiner)}</td>
       <td><span class="vcell ${vClass(r.verdict)}"><span class="vdot"></span>${esc(VERDICT[r.verdict] ?? (r.status === 'failed' ? 'Failed' : 'Unfinished'))}</span></td>
       <td class="r">${esc(r.fitScore ?? '–')}</td>
@@ -218,8 +257,76 @@ for (const b of document.querySelectorAll('.seg button')) b.addEventListener('cl
 });
 
 // ---------------------------------------------------------------- detail sheet
+function openPostDetail(d) {
+  const r = d.research ?? {}, id = d.id;
+  $('#d-title').textContent = r.title ?? 'LinkedIn post';
+  $('#d-sub').innerHTML = `<span class="kind">Post</span><span class="vcell ${vClass(r.verdict)}" style="display:inline-flex;align-items:center;gap:6px"><span class="vdot"></span>${esc(VERDICT[r.verdict] ?? 'No verdict')}</span><span>${esc(d.links?.length ?? 0)} links</span><span>Checked ${esc(fmtDate(d.createdAt))}</span>`;
+  $('#d-actions').innerHTML = [
+    `<a class="btn" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">Open the post</a>`,
+    `<button class="btn" id="d-folder"><svg aria-hidden="true"><use href="#i-folder"/></svg>Folder</button>`,
+    `<a class="btn" href="/files/${encodeURIComponent(id)}/report.md" target="_blank">report.md</a>`,
+    `<button class="btn danger" id="d-delete"><svg aria-hidden="true"><use href="#i-trash"/></svg>Delete</button>`,
+  ].join('');
+  const WORTH = { yes: 'v-use', maybe: 'v-watch', no: 'v-skip' };
+  const repos = (d.repoRuns ?? []).map(x => {
+    const name = x.repo.replace('https://github.com/', '');
+    const state2 = x.failed ? 'Analysis failed' : x.reused ? 'Checked before, not scanned again' : 'Checked now';
+    return `<div class="repo-row"><div><p class="rr-n">${esc(name)}</p><p class="rr-s">${esc(state2)}${x.verdict ? ` · ${esc(VERDICT[x.verdict])} ${esc(x.fitScore)}/10` : ''}</p></div>${x.id ? `<button class="btn" data-open="${esc(x.id)}">Open report</button>` : ''}</div>`;
+  }).join('');
+  $('#d-body').innerHTML = `<div class="rd"><article class="rd-main">
+    <section class="sum ${vClass(r.verdict)}" aria-label="Summary">
+      <div class="sum-top"><span class="sum-v"><span class="vdot"></span>${esc(VERDICT[r.verdict] ?? 'No verdict')}</span></div>
+      <ul class="tldr">${(r.tldr ?? []).map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+    </section>
+    <section class="blk"><h3>What the post says</h3><p>${esc(r.summary)}</p>${r.keyPoints?.length ? `<ul class="req" style="margin-top:12px">${r.keyPoints.map(k => `<li>${esc(k)}</li>`).join('')}</ul>` : ''}</section>
+    <section class="blk"><h3>Why it matters for you</h3><p>${esc(r.relevance)}</p></section>
+    ${repos ? `<section class="blk"><h3>Repos in the post</h3>${repos}</section>` : ''}
+    ${r.links?.length ? `<section class="blk"><h3>Links</h3><ul class="links">${r.links.map(l => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.title)}</a><p>${esc(l.summary)}</p>
+      <p class="tags lk-meta"><span>${esc(l.kind)}</span><span class="${WORTH[l.worthIt] ?? ''}" style="display:inline-flex;align-items:center;gap:6px"><span class="vdot"></span>Worth it: ${esc(l.worthIt)}</span></p></li>`).join('')}</ul></section>` : ''}
+    ${r.claimsCheck?.length ? `<section class="blk"><h3>Claims checked</h3><ul class="risks">${r.claimsCheck.map(c => `<li><b>${esc(c.claim)}</b><br>${esc(c.finding)}</li>`).join('')}</ul></section>` : ''}
+    ${r.nextSteps?.length ? `<section class="blk"><h3>Next steps</h3><ol class="uses">${r.nextSteps.map(s => `<li><p>${esc(s)}</p></li>`).join('')}</ol></section>` : ''}
+    <details class="blk ev"><summary>The post text</summary><p class="post-text">${esc(d.text)}</p></details>
+  </article><aside class="rd-side">
+    <dl class="facts"><div><dt>Links</dt><dd class="num">${esc(d.links?.length ?? 0)}</dd></div><div><dt>Repos</dt><dd class="num">${esc(d.repoRuns?.length ?? 0)}</dd></div>
+    ${d.author ? `<div><dt>Author</dt><dd>${esc(d.author)}</dd></div>` : ''}${d.durationSec != null ? `<div><dt>Checked in</dt><dd class="num">${esc(fmtSecs(d.durationSec))}</dd></div>` : ''}</dl>
+  </aside></div>`;
+  for (const b of document.querySelectorAll('#d-body [data-open]')) b.onclick = () => openDetail(b.dataset.open);
+  $('#d-folder').onclick = () => api(`/api/runs/${encodeURIComponent(id)}/folder`, { method: 'POST' });
+  $('#d-delete').onclick = () => deleteRun(id, r.title ?? 'this post');
+  show('detail');
+  // The post and its repo are one item: bring the main repo's video, verdict and builder notes into this report.
+  const main = (d.repoRuns ?? []).find(x => x.id && !x.failed);
+  if (main) api(`/api/runs/${encodeURIComponent(main.id)}`).then(({ ok, data: rd }) => {
+    if (!ok || state.selected?.id !== id) return;
+    const ra = rd.analysis ?? {};
+    const vid = rd.hasVideo ? `<div class="d-video"><video controls preload="metadata" src="/files/${encodeURIComponent(main.id)}/demo.mp4"></video></div>` : '';
+    document.querySelector('#d-body .rd-side')?.insertAdjacentHTML('afterbegin', vid);
+    const sec = `<section class="blk"><h3>The repo: ${esc(main.repo.replace('https://github.com/', ''))}</h3>
+      <div class="sum ${vClass(ra.verdict)}" style="margin-top:6px"><div class="sum-top"><span class="sum-v"><span class="vdot"></span>${esc(VERDICT[ra.verdict] ?? '')}</span><span class="sum-s num">${esc(ra.fitScore ?? '–')}<small>/10 fit</small></span></div>
+      <ul class="tldr">${(ra.tldr ?? [ra.fitReason]).filter(Boolean).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>
+      ${builderHtml(ra.builder)}
+      <p style="margin-top:14px"><button class="btn" data-open="${esc(main.id)}">Full repo report: uses, example, setup, risks</button></p></section>`;
+    document.querySelector('#d-body .rd-main .sum')?.insertAdjacentHTML('afterend', sec);
+    for (const b of document.querySelectorAll('#d-body [data-open]')) b.onclick = () => openDetail(b.dataset.open);
+  });
+}
+
+const HOW = { 'install-skill': 'Install as a skill', 'install-plugin': 'Install as a plugin', 'mcp-server': 'Add as an MCP server', 'call-cli': 'Call its CLI from Claude',
+  subagent: 'Make it a subagent', hook: 'Use as a hook', 'copy-pattern': 'Copy the pattern', 'learn-technique': 'Learn the technique', 'rebuild-with-claude': 'Rebuild it with Claude', 'reference-only': 'Reference only' };
+function builderHtml(b) {
+  if (!b) return '';
+  return `<div class="builder"><p class="wh-t">With your Claude subscription</p><p>${esc(b.gains)}</p>
+    <ul class="req" style="margin-top:10px">${(b.ways ?? []).map(w => `<li><b>${esc(HOW[w.how] ?? w.how)}:</b> ${esc(w.what)}</li>`).join('')}</ul>
+    ${b.start ? `<div class="code"><pre>${esc(b.start)}</pre><button class="btn copy" data-copy-text="${esc(b.start)}">Copy</button></div>` : ''}</div>`;
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-copy-text]'); if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.copyText); b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1600); } catch {}
+});
+
 async function openDetail(id) {
   await select(id, false);
+  if (state.selected?.kind === 'post') return openPostDetail(state.selected);
   const d = state.selected, a = d.analysis ?? {};
   const repo = d.repo?.replace(/^https:\/\//, '') ?? id;
   $('#d-title').textContent = a.repoName ?? repo;
@@ -265,6 +372,8 @@ async function openDetail(id) {
         <div class="sum-top"><span class="sum-v"><span class="vdot"></span>${esc(VERDICT[a.verdict] ?? 'No verdict')}</span><span class="sum-s num">${esc(a.fitScore ?? '–')}<small>/10 fit</small></span></div>
         <ul class="tldr">${tldr.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
       </section>
+
+      ${a.builder ? `<section class="blk">${builderHtml(a.builder)}</section>` : ''}
 
       <section class="blk"><h3>What it does</h3><p>${esc(a.whatItDoes)}</p></section>
 

@@ -16,6 +16,11 @@ export function reportMd({ a, gh, facts, sanitized, video, qa, videoNote }) {
     '',
     a.fitReason,
     '',
+    ...(a.builder ? [
+      `## ${he ? 'עם מנוי Claude' : 'With your Claude subscription'}`, a.builder.gains, '',
+      ...a.builder.ways.map(w => `- **${w.how}**: ${w.what}`),
+      a.builder.start ? `\n\`\`\`\n${a.builder.start}\n\`\`\`` : '', '',
+    ] : []),
     `## ${L.what}`,
     a.whatItDoes,
     '',

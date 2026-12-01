@@ -18,6 +18,7 @@ const { values, positionals } = parseArgs({
     '4k': { type: 'boolean', default: false },
     model: { type: 'string' },
     force: { type: 'boolean', default: false },
+    'from-post': { type: 'string' },
     help: { type: 'boolean', short: 'h' },
   },
 });
@@ -59,7 +60,7 @@ function saveAnalysis(status) {
   if (!runDir || !existsSync(runDir)) return;
   writeFileSync(path.join(runDir, 'analysis.json'), JSON.stringify({
     repo: gh.web, status, createdAt: new Date(t0).toISOString(), durationSec: Math.round((Date.now() - t0) / 1000),
-    lang: values.lang, steps, facts, analysis: a,
+    lang: values.lang, steps, facts, analysis: a, ...(values['from-post'] ? { fromPost: values['from-post'] } : {}),
   }, null, 2));
 }
 

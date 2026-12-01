@@ -13,6 +13,18 @@ Every repo2demo video uses this look, so the videos read as one series.
 - Generous margins: 120 px left/right, 96 px top/bottom. Everything on an 8 px grid. Left-aligned text (right-aligned for Hebrew).
 - No gradients behind text, no glow, no particles, no glitch, no 3D spin, no emoji.
 
+## Icons (SVG line icons, in every video)
+- Every line in the "points" and "fit" scenes gets one small line icon to its left that says what the line is about
+  (e.g. a terminal for a CLI, a plug for an MCP server, a layers stack for a skill, a shield for security, a chart for
+  data, a people pair for a team, a slide for presentations, a magnifier for inspect/reverse-engineer).
+- The hook scene gets one larger icon (the repo's own logo from refs/ if there is one; otherwise a line icon for what
+  it is), and the verdict scene a check / clock / eye / cross icon for use / try / watch / skip.
+- Style: 24×24 grid, scaled to 44-56 px; stroke 2 (scaled), round caps and joins, no fill; the accent colour on the
+  light background. One consistent family: write each icon as SVG path data (`d` strings) in one `icons.js` next to
+  the scenes and draw it with `new Path2D(d)` on the canvas. Draw them yourself in code; do not download icon sets.
+- Motion: each icon draws itself (stroke reveal over 0.5 s, linear-out) just before its line of text appears.
+- Keep icons simple enough to read at 44 px: 1-4 strokes. Check them in the stills; replace any that read badly.
+
 ## Example demo (the "example" scene)
 - Title (the example's title) top-left as usual; under it the scenario caption in secondary text.
 - One neutral window, about 1240×620, centred-right: rounded 18 px, 1 px border, a slim title bar with three grey dots.

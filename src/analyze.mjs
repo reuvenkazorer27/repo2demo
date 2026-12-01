@@ -5,7 +5,7 @@ import { fmtSize } from './clone.mjs';
 export const analysisSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['status', 'repoName', 'oneLiner', 'tldr', 'whatItDoes', 'verdict', 'fitScore', 'fitReason', 'uses', 'example', 'risks', 'setup', 'worksAtWork', 'worksAtHome', 'evidence', 'video'],
+  required: ['status', 'repoName', 'oneLiner', 'tldr', 'whatItDoes', 'verdict', 'fitScore', 'fitReason', 'builder', 'uses', 'example', 'risks', 'setup', 'worksAtWork', 'worksAtHome', 'evidence', 'video'],
   properties: {
     status: { type: 'string', enum: ['ok', 'insufficient'], description: '"insufficient" if the repo has too little to judge (empty, no README, no code).' },
     repoName: { type: 'string' },
@@ -21,6 +21,23 @@ export const analysisSchema = {
         properties: { title: { type: 'string' }, detail: { type: 'string' }, context: { type: 'string', enum: ['work', 'home', 'both'] }, effort: { type: 'string', enum: ['low', 'medium', 'high'] },
           who: { type: 'string', enum: ['me', 'team', 'organisation', 'presenting'], description: 'Who gets the value: me building, my team building, the organisation using it, or presenting our work (decks, before/after, demos).' },
           data: { type: 'string', enum: ['sensitive-ok', 'non-sensitive'], description: 'Can this use run on sensitive data in approved formats, or only on non-sensitive data?' } } },
+    },
+    builder: {
+      type: 'object', additionalProperties: false,
+      required: ['gains', 'ways', 'start'],
+      description: 'Through the lens of an AI builder with a Claude subscription: what this repo adds to building with Claude Code, and how.',
+      properties: {
+        gains: { type: 'string', description: 'One or two sentences: what Claude/our agents can do afterwards that they could not before (or what we learn).' },
+        ways: {
+          type: 'array', minItems: 1, maxItems: 4,
+          items: { type: 'object', additionalProperties: false, required: ['how', 'what'],
+            properties: {
+              how: { type: 'string', enum: ['install-skill', 'install-plugin', 'mcp-server', 'call-cli', 'subagent', 'hook', 'copy-pattern', 'learn-technique', 'rebuild-with-claude', 'reference-only'] },
+              what: { type: 'string', description: 'Concretely what to do and what you get, in one or two sentences.' },
+            } },
+        },
+        start: { type: 'string', description: 'The very first step to try it with Claude Code, e.g. a command or a prompt to give Claude. "" if none.' },
+      },
     },
     example: {
       type: 'object', additionalProperties: false,
@@ -92,7 +109,12 @@ ${imageList}
    point in the person even trying it (duplicates what they already have, wrong platform, abandoned, not useful for
    them or their team); then no video is made, so "fitReason" and "tldr" must explain clearly why not. Think about all four ways it can help:
    the person building, their AI/BI team building, the organisation using what they build, and presenting the work
-   (decks, before/after, demos). Do not default to BI: pick whichever of their areas the repo really serves. Separate work vs home,
+   (decks, before/after, demos). Do not default to BI: pick whichever of their areas the repo really serves.
+   Always think as an AI builder with a Claude subscription: what does this repo add to building with Claude Code
+   (install it as a skill/plugin/MCP server, call its CLI, lift a pattern or prompt, learn a technique, or rebuild the
+   idea with Claude)? Fill "builder" with that, even when the repo is from another field.
+   Follow any explicit calibration in the profile (what they say scores high or low) over your own sense of what is
+   "niche"; note legal or licence limits as risks rather than lowering the score for them alone. Separate work vs home,
    and for work say whether it is fit for sensitive data or only for non-sensitive work.
 3. Every claim you make must be backed by something you read; put the key ones in "evidence" with the file.
 4. Write one practical "example": a concrete use for this person (their team, their organisation), built from the

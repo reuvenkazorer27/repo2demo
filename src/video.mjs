@@ -79,6 +79,8 @@ Rules for this run (the user set them; they override the skill where they differ
 - The brief is final. Do not ask questions and do not wait for approval.
 - Build every scene properly in scenes/ and list them in project.json ("fps": 30). 2D canvas is the default
   (copy ${path.join(skillDir, 'templates', 'template-2d.html')}); screenshots may float in a gentle 3D panel only if it stays calm and readable.
+- Icons: follow style/brand.md "Icons": a self-drawing SVG line icon next to every line in the points and fit scenes,
+  one larger icon in the hook, a verdict icon at the end. Keep them in scenes/icons.js as SVG path data.
 - Fonts: download Inter (and Heebo if the text is Hebrew) into assets/fonts with
   \`python "${path.join(skillDir, 'scripts', 'get_font.py')}"\` (run it with --help first). Never rely on system fonts.
 - Check your work: \`${stillsCmd}\` for every scene (include moments inside transitions${windowMode ? '; on this PC `motlab stills` does not work, use exactly this command: it opens a small Chrome window for a few seconds' : ''}),
